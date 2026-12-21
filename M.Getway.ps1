@@ -1426,6 +1426,78 @@ function Show-SettingsMenu($Config) {
     }
 }
 
+function Confirm-ExitDialog {
+    param([bool]$ContinuousAnimation = $true)
+
+    # Default to "No, Stay" ($false) so repeated ESC presses never accidentally exit
+    $isYes = $false
+    $phase = 0
+    [Console]::CursorVisible = $false
+    while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }
+
+    while ($true) {
+        $sb = [System.Text.StringBuilder]::new(4096)
+        [void]$sb.Append("$($script:ESC)[H")
+        Append-AnimatedBanner -SB $sb -Phase $phase
+
+        Append-BoxTop -SB $sb -Title "$($script:C.Bold)$($script:C.Amber)CONFIRM EXIT$($script:C.Reset)"
+        Append-BoxLine -SB $sb -Content ""
+        Append-BoxLine -SB $sb -Content "  $($script:C.White)Are you sure you want to exit $($script:C.Bold)$($script:C.Cyan)M.Getway$($script:C.Reset)$($script:C.White)?$($script:C.Reset)"
+        Append-BoxLine -SB $sb -Content "  $($script:C.Muted)Note: Any active split-tunnel routes will remain active in Windows.$($script:C.Reset)"
+        Append-BoxLine -SB $sb -Content ""
+
+        $noBtn = if (-not $isYes) {
+            "$($script:C.SelBg)$($script:C.Bold)$($script:C.Emerald)  » [  No, Stay  ]  $($script:C.Reset)"
+        } else {
+            "    $($script:C.Muted)[  No, Stay  ]$($script:C.Reset)  "
+        }
+
+        $yesBtn = if ($isYes) {
+            "$($script:C.SelBg)$($script:C.Bold)$($script:C.Coral)  » [  Yes, Exit  ]  $($script:C.Reset)"
+        } else {
+            "    $($script:C.Muted)[  Yes, Exit  ]$($script:C.Reset)  "
+        }
+
+        Append-BoxLine -SB $sb -Content "          $noBtn          $yesBtn"
+        Append-BoxLine -SB $sb -Content ""
+        Append-BoxDivider -SB $sb
+        $hint = "   $($script:C.Cyan)LEFT/RIGHT$($script:C.Muted) Switch   •   $($script:C.Cyan)ENTER$($script:C.Muted) Confirm   •   $($script:C.Cyan)Y$($script:C.Muted) Yes   •   $($script:C.Cyan)N / ESC$($script:C.Muted) Stay$($script:C.Reset)"
+        Append-BoxLine -SB $sb -Content $hint
+        Append-BoxBottom -SB $sb
+        [void]$sb.Append("$($script:ESC)[J")
+        [Console]::Write($sb.ToString())
+
+        $waited = 0
+        $frameDelay = if ($ContinuousAnimation) { 55 } else { 200 }
+        while ($waited -lt $frameDelay) {
+            if ([Console]::KeyAvailable) {
+                $k = [Console]::ReadKey($true)
+                switch ($k.Key) {
+                    "LeftArrow"  { $isYes = $false }
+                    "RightArrow" { $isYes = $true }
+                    "UpArrow"    { $isYes = -not $isYes }
+                    "DownArrow"  { $isYes = -not $isYes }
+                    "Tab"        { $isYes = -not $isYes }
+                    "Enter"      { return $isYes }
+                    "Escape"     { return $false }
+                    default {
+                        $ch = $k.KeyChar.ToString().ToUpper()
+                        if ($ch -eq "Y") { return $true }
+                        if ($ch -eq "N") { return $false }
+                    }
+                }
+                break
+            }
+            Start-Sleep -Milliseconds 12
+            $waited += 12
+        }
+
+        if ($ContinuousAnimation) {
+            $phase = ($phase + 1) % 6000
+        }
+    }
+}
+
 function Start-InteractiveUI {
     $config = Get-AppConfig
     Show-SplashIntro -Animate ([bool]$config.settings.enableAnimations)
@@ -1452,6 +1524,9 @@ function Start-InteractiveUI {
             -ContinuousAnimation ([bool]$config.settings.enableAnimations)
 
         if ($choice -eq "EXIT" -or $choice -eq "BACK") {
+            $shouldExit = Confirm-ExitDialog -ContinuousAnimation ([bool]$config.settings.enableAnimations)
+            if (-not $shouldExit) { continue }
+
             Clear-Host
             Show-Banner -Phase 12
             [Console]::WriteLine("    $($script:C.Teal)■ Thank you for using M.Getway  —  Stay fast & connected!$($script:C.Reset)")
