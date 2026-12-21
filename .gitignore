@@ -2,6 +2,7 @@
 *.log
 *.tmp
 state.json
+backups/
 
 # OS files
 Thumbs.db
