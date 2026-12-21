@@ -21,8 +21,9 @@ $ErrorActionPreference = "Stop"
 # REGION: CONSOLE & ZERO-FLICKER ANSI TRUECOLOR ENGINE
 # ============================================================================
 $script:ESC = [char]27
-$script:AppVersion = "2.1.0"
+$script:AppVersion = "2.2.0"
 $script:BoxWidth = 84
+$script:TaskName = "M.Getway Auto-Sync"
 $script:BaseDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:ConfigFile = Join-Path $script:BaseDir "domains.json"
 $script:StateDir = Join-Path $env:ProgramData "M.Getway"
@@ -800,6 +801,7 @@ function Invoke-ApplySplitTunnel {
         Updated        = (Get-Date).ToString("o")
     }
     Save-RouteState $newState
+    try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
 
     Write-BoxTop -Title "$($script:C.Bold)$($script:C.Emerald)[OK] SPLIT-TUNNEL APPLIED SUCCESSFULLY$($script:C.Reset)"
     Write-BoxLine ""
@@ -852,6 +854,7 @@ function Invoke-RemoveSplitTunnel {
     if (Test-Path $script:StateFile) {
         Remove-Item -Path $script:StateFile -Force -ErrorAction SilentlyContinue
     }
+    try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
 
     [Console]::WriteLine("")
     [Console]::WriteLine("")
@@ -967,6 +970,154 @@ function Invoke-TestDomainRouting {
     if (-not $QuietWait) { Wait-KeyPress }
 }
 
+function Invoke-QuickHealthCheck {
+    param($Config)
+
+    $netInfo = Get-NetworkSummary $Config
+    [Console]::WriteLine("    $($script:C.Cyan)Running Split-Tunnel Health Check (Public IP & Key Services)...$($script:C.Reset)")
+    [Console]::WriteLine("")
+
+    $extIp = "Unavailable"
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $extIp = (Invoke-RestMethod -Uri "https://api.ipify.org" -TimeoutSec 5 -ErrorAction Stop).Trim()
+    } catch {}
+
+    $probeSites = @(
+        @{ Domain = "digikala.com"; Expected = "DIRECT" }
+        @{ Domain = "bmi.ir";       Expected = "DIRECT" }
+        @{ Domain = "shaparak.ir";  Expected = "DIRECT" }
+        @{ Domain = "snapp.ir";     Expected = "DIRECT" }
+        @{ Domain = "aparat.com";   Expected = "DIRECT" }
+        @{ Domain = "google.com";   Expected = "VPN" }
+    )
+
+    Write-BoxTop -Title "$($script:C.Bold)$($script:C.Cyan)SPLIT-TUNNEL HEALTH CHECK$($script:C.Reset)"
+    Write-BoxLine ""
+    Write-BoxLine "$($script:C.Silver)Default Public IP  :$($script:C.Reset)  $($script:C.White)$extIp$($script:C.Reset)   $($script:C.Muted)(via default/VPN route)$($script:C.Reset)"
+    Write-BoxLine "$($script:C.Silver)Physical Gateway   :$($script:C.Reset)  $($script:C.Teal)$(if ($netInfo.Physical) { "$($netInfo.Physical.Alias) ($($netInfo.Physical.Gateway))" } else { 'None' })$($script:C.Reset)"
+    Write-BoxLine ""
+    Write-BoxDivider
+    Write-BoxLine "$($script:C.Bold)$($script:C.Cyan)$('DOMAIN'.PadRight(20))$('RESOLVED IP'.PadRight(19))$('ROUTING STATUS')$($script:C.Reset)"
+
+    foreach ($p in $probeSites) {
+        $dom = $p.Domain
+        $ip = "-"
+        $statusTxt = "$($script:C.Amber)UNRESOLVED$($script:C.Reset)"
+        try {
+            $addr = [System.Net.Dns]::GetHostAddresses($dom) |
+                Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } |
+                Select-Object -First 1
+            if ($addr) {
+                $ip = $addr.IPAddressToString
+                $route = Find-NetRoute -RemoteIPAddress $ip -ErrorAction SilentlyContinue | Select-Object -Last 1
+                if ($route) {
+                    $isDirect = ($netInfo.Physical -and $route.InterfaceIndex -eq $netInfo.Physical.Index)
+                    if ($isDirect) {
+                        $statusTxt = "$($script:C.Bold)$($script:C.Emerald)■ DIRECT (BYPASSES VPN)$($script:C.Reset)"
+                    } else {
+                        $statusTxt = "$($script:C.Bold)$($script:C.Magenta)■ VIA VPN$($script:C.Reset)"
+                    }
+                }
+            }
+        } catch {}
+
+        Write-BoxLine "$($script:C.White)$($dom.PadRight(20))$($script:C.Silver)$($ip.PadRight(19))$statusTxt"
+    }
+
+    Write-BoxLine ""
+    Write-BoxBottom
+    Wait-KeyPress
+}
+
+function Show-DiagnosticsMenu($Config) {
+    while ($true) {
+        $items = @(
+            @{ Id = "HEALTH"; Key = "[1]"; Shortcut = "1"; Label = "Quick Split-Tunnel Health Check"; Hint = "IP + 6 Key Sites" }
+            @{ Id = "DOMAIN"; Key = "[2]"; Shortcut = "2"; Label = "Test Any Specific Domain";        Hint = "Inspect route & hop" }
+            @{ Id = "FLUSH";  Key = "[3]"; Shortcut = "3"; Label = "Flush Windows DNS Cache";         Hint = "Clear stale DNS" }
+            @{ Id = "BACK";   Key = "[0]"; Shortcut = "0"; Label = "Back to Main Menu";               Hint = "ESC" }
+        )
+
+        $choice = Read-AnimatedMenu -HeaderTitle "DIAGNOSTICS & BYPASS VERIFICATION" -Items $items -ContinuousAnimation ([bool]$Config.settings.enableAnimations)
+        if ($choice -eq "BACK") { return }
+
+        Clear-Host
+        Show-Banner
+
+        switch ($choice) {
+            "HEALTH" { Invoke-QuickHealthCheck -Config $Config }
+            "DOMAIN" { Invoke-TestDomainRouting -Config $Config }
+            "FLUSH"  {
+                try {
+                    Clear-DnsClientCache -ErrorAction Stop
+                    [Console]::WriteLine("    $($script:C.Emerald)[OK] Windows DNS resolver cache flushed successfully!$($script:C.Reset)")
+                } catch {
+                    [Console]::WriteLine("    $($script:C.Coral)[ERR] Failed to flush DNS cache: $($_.Exception.Message)$($script:C.Reset)")
+                }
+                Wait-KeyPress
+            }
+        }
+    }
+}
+
+function Test-AutoSyncTask {
+    try {
+        $t = Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue
+        return ($null -ne $t)
+    } catch { return $false }
+}
+
+function Toggle-AutoSyncTask {
+    if (Test-AutoSyncTask) {
+        try {
+            Unregister-ScheduledTask -TaskName $script:TaskName -Confirm:$false -ErrorAction Stop
+            [Console]::WriteLine("    $($script:C.Amber)[OK] Auto-Apply Scheduled Task removed.$($script:C.Reset)")
+        } catch {
+            [Console]::WriteLine("    $($script:C.Coral)[ERR] Could not remove task: $($_.Exception.Message)$($script:C.Reset)")
+        }
+        Wait-KeyPress
+        return
+    }
+
+    try {
+        $scriptPath = Join-Path $script:BaseDir "M.Getway.ps1"
+        $action = New-ScheduledTaskAction `
+            -Execute "powershell.exe" `
+            -Argument "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Action Apply"
+
+        $trigLogon = New-ScheduledTaskTrigger -AtLogOn
+
+        $cimTriggerClass = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler
+        $trigVpn = New-CimInstance -CimClass $cimTriggerClass -ClientOnly
+        $trigVpn.Enabled = $true
+        $trigVpn.Subscription = "<QueryList><Query Id='0' Path='Application'><Select Path='Application'>*[System[Provider[@Name='RasClient'] and EventID=20225]]</Select></Query></QueryList>"
+
+        $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+
+        Register-ScheduledTask `
+            -TaskName $script:TaskName `
+            -Action $action `
+            -Trigger @($trigLogon, $trigVpn) `
+            -Principal $principal `
+            -Settings $settings `
+            -Description "Automatically applies M.Getway Iranian split-tunnel routes on VPN connect and Windows logon." `
+            -Force | Out-Null
+
+        Write-BoxTop -Title "$($script:C.Bold)$($script:C.Emerald)[OK] AUTO-APPLY ON VPN CONNECT ENABLED$($script:C.Reset)"
+        Write-BoxLine ""
+        Write-BoxLine "$($script:C.Silver)Task Name :$($script:C.Reset)  $($script:C.White)$($script:TaskName)$($script:C.Reset)"
+        Write-BoxLine "$($script:C.Silver)Triggers  :$($script:C.Reset)  $($script:C.Teal)VPN Connect (RasClient 20225)  +  Windows Logon$($script:C.Reset)"
+        Write-BoxLine "$($script:C.Silver)Mode      :$($script:C.Reset)  $($script:C.Muted)Silent background execution with Administrator privileges$($script:C.Reset)"
+        Write-BoxLine ""
+        Write-BoxBottom
+    } catch {
+        [Console]::WriteLine("    $($script:C.Coral)[ERR] Failed to register Scheduled Task: $($_.Exception.Message)$($script:C.Reset)")
+    }
+    Wait-KeyPress
+}
+
 # ============================================================================
 # REGION: DOMAIN MANAGER & REMOTE JSON UPDATER
 # ============================================================================
@@ -1008,6 +1159,40 @@ function Invoke-AddDomains {
     [Console]::WriteLine("")
     if ($added.Count -gt 0) {
         [Console]::WriteLine("    $($script:C.Emerald)[OK] Added $($added.Count) domain(s) to domains.json:$($script:C.Reset) $($script:C.White)$($added -join ', ')$($script:C.Reset)")
+
+        # Instant route apply for newly added domains if split-tunnel is active
+        $curState = Get-SavedState
+        if ($curState -and $curState.InterfaceIndex -and $curState.Gateway) {
+            $instantAdded = 0
+            $managedList = [System.Collections.ArrayList]::new()
+            foreach ($r in $curState.AddedRoutes) { [void]$managedList.Add($r) }
+            $metric = if ($Config.settings.routeMetric -gt 0) { [int]$Config.settings.routeMetric } else { 1 }
+
+            foreach ($newDom in $added) {
+                try {
+                    $addrs = [System.Net.Dns]::GetHostAddresses($newDom) |
+                        Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } |
+                        ForEach-Object { $_.IPAddressToString } | Select-Object -Unique
+                    foreach ($ip in $addrs) {
+                        $pfx = "$ip/32"
+                        $exists = Get-NetRoute -DestinationPrefix $pfx -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
+                            Where-Object { $_.InterfaceIndex -eq $curState.InterfaceIndex -and $_.NextHop -eq $curState.Gateway }
+                        if (-not $exists) {
+                            New-NetRoute -DestinationPrefix $pfx -InterfaceIndex $curState.InterfaceIndex -NextHop $curState.Gateway -RouteMetric $metric -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Out-Null
+                            [void]$managedList.Add([PSCustomObject]@{ IP = $ip; Prefix = $pfx; Domains = $newDom })
+                            $instantAdded++
+                        }
+                    }
+                } catch {}
+            }
+            if ($instantAdded -gt 0) {
+                $curState.AddedRoutes = @($managedList | Sort-Object Prefix -Unique)
+                $curState.Updated = (Get-Date).ToString("o")
+                Save-RouteState $curState
+                try { Clear-DnsClientCache -ErrorAction SilentlyContinue } catch {}
+                [Console]::WriteLine("    $($script:C.Teal)[LIVE] Instantly applied $instantAdded direct route(s) + flushed DNS cache!$($script:C.Reset)")
+            }
+        }
     }
     if ($skipped.Count -gt 0) {
         [Console]::WriteLine("    $($script:C.Amber)[INFO] Already in list:$($script:C.Reset) $($script:C.Muted)$($skipped -join ', ')$($script:C.Reset)")
@@ -1249,7 +1434,8 @@ function Show-DomainManagerMenu($Config) {
             @{ Id = "REMOVE"; Key = "[2]"; Shortcut = "2"; Label = "Remove a Domain";            Hint = "From custom / categories" }
             @{ Id = "SEARCH"; Key = "[3]"; Shortcut = "3"; Label = "Search Domains";             Hint = "Find in registry" }
             @{ Id = "CATS";   Key = "[4]"; Shortcut = "4"; Label = "Toggle Categories On / Off"; Hint = "$(@($Config.categories).Count) categories" }
-            @{ Id = "OPEN";   Key = "[5]"; Shortcut = "5"; Label = "Edit domains.json Directly"; Hint = "Open in Notepad" }
+            @{ Id = "BACKUP"; Key = "[5]"; Shortcut = "5"; Label = "Backup domains.json";        Hint = "Save timestamped copy" }
+            @{ Id = "OPEN";   Key = "[6]"; Shortcut = "6"; Label = "Edit domains.json Directly"; Hint = "Open in Notepad" }
             @{ Id = "BACK";   Key = "[0]"; Shortcut = "0"; Label = "Back to Main Menu";          Hint = "ESC" }
         )
 
@@ -1365,6 +1551,16 @@ function Show-DomainManagerMenu($Config) {
                     $catPhase = ($catPhase + 1) % 6000
                 }
             }
+            "BACKUP" {
+                $backupDir = Join-Path $script:BaseDir "backups"
+                if (-not (Test-Path $backupDir)) { New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }
+                $stamp = (Get-Date).ToString("yyyyMMdd-HHmmss")
+                $dest = Join-Path $backupDir "domains.backup-$stamp.json"
+                Copy-Item -Path $script:ConfigFile -Destination $dest -Force
+                [Console]::WriteLine("    $($script:C.Emerald)[OK] Backup saved cleanly to:$($script:C.Reset)")
+                [Console]::WriteLine("    $($script:C.White)$dest$($script:C.Reset)")
+                Wait-KeyPress
+            }
             "OPEN" {
                 Start-Process notepad.exe -ArgumentList "`"$($script:ConfigFile)`""
                 [Console]::WriteLine("    $($script:C.Emerald)[OK] Opened domains.json in Notepad.$($script:C.Reset)")
@@ -1379,15 +1575,17 @@ function Show-SettingsMenu($Config) {
     while ($true) {
         $animTxt = if ($Config.settings.enableAnimations) { "ON (Live Neon)" } else { "OFF" }
         $urlHint = if ($Config.settings.updateUrl) { "Configured" } else { "Not set" }
+        $autoTxt = if (Test-AutoSyncTask) { "ON (VPN + Logon)" } else { "OFF" }
 
         $items = @(
-            @{ Id = "ADAPTER"; Key = "[1]"; Shortcut = "1"; Label = "Select Physical Network Adapter"; Hint = $Config.settings.preferredAdapter }
-            @{ Id = "URL";     Key = "[2]"; Shortcut = "2"; Label = "Set Remote JSON Update URL";      Hint = $urlHint }
-            @{ Id = "ANIM";    Key = "[3]"; Shortcut = "3"; Label = "Toggle Live Neon Animation";      Hint = $animTxt }
-            @{ Id = "BACK";    Key = "[0]"; Shortcut = "0"; Label = "Back to Main Menu";               Hint = "ESC" }
+            @{ Id = "ADAPTER";  Key = "[1]"; Shortcut = "1"; Label = "Select Physical Network Adapter"; Hint = $Config.settings.preferredAdapter }
+            @{ Id = "URL";      Key = "[2]"; Shortcut = "2"; Label = "Set Remote JSON Update URL";      Hint = $urlHint }
+            @{ Id = "ANIM";     Key = "[3]"; Shortcut = "3"; Label = "Toggle Live Neon Animation";      Hint = $animTxt }
+            @{ Id = "AUTOSYNC"; Key = "[4]"; Shortcut = "4"; Label = "Auto-Apply on VPN Connect";       Hint = $autoTxt }
+            @{ Id = "BACK";     Key = "[0]"; Shortcut = "0"; Label = "Back to Main Menu";               Hint = "ESC" }
         )
 
-        $choice = Read-AnimatedMenu -HeaderTitle "SETTINGS & ADAPTER CONFIGURATION" -Items $items -ContinuousAnimation ([bool]$Config.settings.enableAnimations)
+        $choice = Read-AnimatedMenu -HeaderTitle "SETTINGS & AUTOMATION" -Items $items -ContinuousAnimation ([bool]$Config.settings.enableAnimations)
         if ($choice -eq "BACK") { return }
 
         Clear-Host
@@ -1421,6 +1619,9 @@ function Show-SettingsMenu($Config) {
             "ANIM" {
                 $Config.settings.enableAnimations = -not [bool]$Config.settings.enableAnimations
                 Save-AppConfig $Config
+            }
+            "AUTOSYNC" {
+                Toggle-AutoSyncTask
             }
         }
     }
@@ -1512,8 +1713,8 @@ function Start-InteractiveUI {
             @{ Id = "REMOVE";   Key = "[3]"; Shortcut = "3"; Label = "Remove All Managed Routes";     Hint = "Clean restore" }
             @{ Id = "DOMAINS";  Key = "[4]"; Shortcut = "4"; Label = "Manage Domains (domains.json)"; Hint = "Add / Search / Toggle" }
             @{ Id = "UPDATE";   Key = "[5]"; Shortcut = "5"; Label = "Update / Import Domain List";   Hint = "Remote URL / Local" }
-            @{ Id = "TEST";     Key = "[6]"; Shortcut = "6"; Label = "Test Domain Bypass Routing";    Hint = "Verify Direct vs VPN" }
-            @{ Id = "SETTINGS"; Key = "[7]"; Shortcut = "7"; Label = "Settings & Network Adapter";    Hint = "Auto / Wi-Fi / LAN" }
+            @{ Id = "DIAG";     Key = "[6]"; Shortcut = "6"; Label = "Diagnostics & Health Check";    Hint = "IP / Bypass / DNS" }
+            @{ Id = "SETTINGS"; Key = "[7]"; Shortcut = "7"; Label = "Settings & Auto-Sync on VPN";   Hint = "Adapter / Scheduler" }
             @{ Id = "EXIT";     Key = "[0]"; Shortcut = "0"; Label = "Exit M.Getway";                 Hint = "Quit" }
         )
 
@@ -1544,7 +1745,7 @@ function Start-InteractiveUI {
             "REMOVE"   { Invoke-RemoveSplitTunnel }
             "DOMAINS"  { Show-DomainManagerMenu -Config $config }
             "UPDATE"   { Invoke-UpdateFromJson -Config $config }
-            "TEST"     { Invoke-TestDomainRouting -Config $config }
+            "DIAG"     { Show-DiagnosticsMenu -Config $config }
             "SETTINGS" { Show-SettingsMenu -Config $config }
         }
     }
