@@ -335,12 +335,47 @@ function Show-ProgressBar {
     [Console]::Write($sb.ToString())
 }
 
-function Wait-KeyPress([string]$Message = "Press any key to return to menu...") {
+function Wait-KeyPress([string]$Message = "Press ESC or any key to go back...") {
     [Console]::WriteLine("")
     [Console]::Write("    $($script:C.Muted)» $Message$($script:C.Reset)")
     [Console]::CursorVisible = $false
     while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }
     $null = [Console]::ReadKey($true)
+}
+
+function Read-EscapableLine {
+    param(
+        [string]$Prompt,
+        [string]$SubHint = "ENTER Confirm  •  ESC Cancel & Go Back"
+    )
+
+    [Console]::WriteLine("    $($script:C.Muted)[$SubHint]$($script:C.Reset)")
+    [Console]::Write("    $($script:C.Cyan)» $($script:C.White)$Prompt$($script:C.Reset)")
+    [Console]::CursorVisible = $true
+
+    while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }
+
+    $buf = [System.Text.StringBuilder]::new()
+    while ($true) {
+        $k = [Console]::ReadKey($true)
+        if ($k.Key -eq "Escape") {
+            [Console]::CursorVisible = $false
+            [Console]::WriteLine("")
+            return $null
+        } elseif ($k.Key -eq "Enter") {
+            [Console]::CursorVisible = $false
+            [Console]::WriteLine("")
+            return $buf.ToString()
+        } elseif ($k.Key -eq "Backspace") {
+            if ($buf.Length -gt 0) {
+                [void]$buf.Remove($buf.Length - 1, 1)
+                [Console]::Write("`b `b")
+            }
+        } elseif (-not [char]::IsControl($k.KeyChar)) {
+            [void]$buf.Append($k.KeyChar)
+            [Console]::Write("$($script:C.Teal)$($k.KeyChar)$($script:C.Reset)")
+        }
+    }
 }
 
 # ============================================================================
@@ -877,10 +912,8 @@ function Invoke-TestDomainRouting {
     param($Config, [string]$TargetDomain = "", [switch]$QuietWait)
 
     if (-not $TargetDomain) {
-        [Console]::CursorVisible = $true
-        [Console]::Write("    $($script:C.Cyan)» Enter domain to test (e.g. digikala.com): $($script:C.Reset)")
-        $TargetDomain = [Console]::ReadLine()
-        [Console]::CursorVisible = $false
+        $TargetDomain = Read-EscapableLine -Prompt "Domain to test (e.g. digikala.com): "
+        if ($null -eq $TargetDomain -or [string]::IsNullOrWhiteSpace($TargetDomain)) { return }
     }
 
     $clean = Format-CleanDomain $TargetDomain
@@ -941,14 +974,10 @@ function Invoke-AddDomains {
     param($Config, [string]$InputText = "", [switch]$QuietWait)
 
     if (-not $InputText) {
-        [Console]::CursorVisible = $true
         [Console]::WriteLine("    $($script:C.Silver)Enter one or more domains separated by space or comma:$($script:C.Reset)")
-        [Console]::Write("    $($script:C.Cyan)» $($script:C.Reset)")
-        $InputText = [Console]::ReadLine()
-        [Console]::CursorVisible = $false
+        $InputText = Read-EscapableLine -Prompt "Domain(s): "
+        if ($null -eq $InputText -or [string]::IsNullOrWhiteSpace($InputText)) { return }
     }
-
-    if ([string]::IsNullOrWhiteSpace($InputText)) { return }
 
     $rawItems = $InputText -split '[\s,;]+'
     $existing = Get-ActiveDomains $Config
@@ -996,18 +1025,13 @@ function Invoke-UpdateFromJson {
     $target = if ($SourceUrl) { $SourceUrl } elseif ($Config.settings.updateUrl) { $Config.settings.updateUrl } else { "" }
 
     if (-not $target) {
-        [Console]::CursorVisible = $true
         [Console]::WriteLine("    $($script:C.Silver)Enter a Remote JSON URL (https://...) OR local .json/.txt file path:$($script:C.Reset)")
-        [Console]::Write("    $($script:C.Cyan)» $($script:C.Reset)")
-        $target = [Console]::ReadLine().Trim().Trim('"')
-        [Console]::CursorVisible = $false
+        $rawTarget = Read-EscapableLine -Prompt "URL or Path: "
+        if ($null -eq $rawTarget) { return }
+        $target = $rawTarget.Trim().Trim('"')
     }
 
-    if (-not $target) {
-        [Console]::WriteLine("    $($script:C.Amber)[INFO] Cancelled.$($script:C.Reset)")
-        if (-not $QuietWait) { Wait-KeyPress }
-        return
-    }
+    if (-not $target) { return }
 
     [Console]::WriteLine("")
     [Console]::WriteLine("    $($script:C.Cyan)Fetching domain list from $($script:C.White)$target$($script:C.Cyan)...$($script:C.Reset)")
@@ -1240,10 +1264,9 @@ function Show-DomainManagerMenu($Config) {
                 Invoke-AddDomains -Config $Config
             }
             "REMOVE" {
-                [Console]::CursorVisible = $true
-                [Console]::Write("    $($script:C.Cyan)» Enter exact domain to remove: $($script:C.Reset)")
-                $target = Format-CleanDomain ([Console]::ReadLine())
-                [Console]::CursorVisible = $false
+                $rawRem = Read-EscapableLine -Prompt "Exact domain to remove: "
+                if ($null -eq $rawRem -or [string]::IsNullOrWhiteSpace($rawRem)) { continue }
+                $target = Format-CleanDomain $rawRem
                 if ($target) {
                     $removedAny = $false
                     $newCustom = @($Config.customDomains | Where-Object { $_ -ne $target })
@@ -1266,10 +1289,9 @@ function Show-DomainManagerMenu($Config) {
                 Wait-KeyPress
             }
             "SEARCH" {
-                [Console]::CursorVisible = $true
-                [Console]::Write("    $($script:C.Cyan)» Search keyword (e.g. bank, snapp, .gov.ir): $($script:C.Reset)")
-                $q = [Console]::ReadLine().Trim().ToLower()
-                [Console]::CursorVisible = $false
+                $rawQ = Read-EscapableLine -Prompt "Search keyword (e.g. bank, snapp, .gov.ir): "
+                if ($null -eq $rawQ -or [string]::IsNullOrWhiteSpace($rawQ)) { continue }
+                $q = $rawQ.Trim().ToLower()
                 [Console]::WriteLine("")
                 if ($q) {
                     $all = Get-ActiveDomains $Config
@@ -1387,11 +1409,10 @@ function Show-SettingsMenu($Config) {
                 }
             }
             "URL" {
-                [Console]::CursorVisible = $true
                 [Console]::WriteLine("    $($script:C.Silver)Current URL: $($script:C.Muted)$($Config.settings.updateUrl)$($script:C.Reset)")
-                [Console]::Write("    $($script:C.Cyan)» New Remote JSON URL (leave blank to clear): $($script:C.Reset)")
-                $newUrl = [Console]::ReadLine().Trim()
-                [Console]::CursorVisible = $false
+                $rawNewUrl = Read-EscapableLine -Prompt "New Remote JSON URL (blank to clear): "
+                if ($null -eq $rawNewUrl) { continue }
+                $newUrl = $rawNewUrl.Trim()
                 $Config.settings.updateUrl = $newUrl
                 Save-AppConfig $Config
                 [Console]::WriteLine("    $($script:C.Emerald)[OK] Update URL saved.$($script:C.Reset)")
