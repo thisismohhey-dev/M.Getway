@@ -12,7 +12,7 @@ namespace MGetwaySetup
     internal static class Program
     {
         private const string AppName = "M.Getway";
-        private const string AppVersion = "3.0.0";
+        private const string AppVersion = "3.0.1";
         private const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\M.Getway";
         private const int BoxWidth = 84;
         private const int InnerWidth = BoxWidth - 6;

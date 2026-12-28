@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 # REGION: PATHS & MODULE IMPORTS
 # ============================================================================
 $script:ESC = [char]27
-$script:AppVersion = "3.0.0"
+$script:AppVersion = "3.0.1"
 $script:BoxWidth = 84
 $script:TaskName = "M.Getway Auto-Sync"
 $script:BaseDir = Split-Path -Parent $MyInvocation.MyCommand.Path

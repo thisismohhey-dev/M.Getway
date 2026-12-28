@@ -1,7 +1,53 @@
-# M.Getway Route-Table-Driven Network & VPN Discovery (L2TP / RAS / TUN / Physical)
+# M.Getway Route-Table + .NET Hybrid Network & VPN Discovery (L2TP / RAS / TUN / Physical)
 
-$script:VpnNamePattern = '(?i)(vpn|tap|tun|wintun|wireguard|openvpn|cisco|anyconnect|fortinet|l2tp|pptp|sstp|ikev2|ppp|ras|nord|express|proton|clash|sing-box|v2ray|nekoray|tailscale|zerotier|outline|warp|cloudflare|kerio|softether)'
+$script:VpnNamePattern = '(?i)(\b(vpn|tap|tun|wintun|wireguard|openvpn|cisco|anyconnect|fortinet|l2tp|pptp|sstp|ikev2|ppp|ras|nordvpn|expressvpn|protonvpn|clash|v2ray|nekoray|tailscale|zerotier|outline|warp|cloudflare|kerio|softether)\b|sing-box|singbox|sing-tun|sing_tun)'
 $script:VirtualNonVpnPattern = '(?i)(hyper-v|vethernet|vmware|virtualbox|loopback|wsl|docker|teredo|isatap|6to4|radmin|hamachi)'
+
+function Get-DotNetInterfaceMap {
+    $map = @{}
+    try {
+        foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            try {
+                $props = $ni.GetIPProperties()
+                $v4Props = $null
+                try { $v4Props = $props.GetIPv4Properties() } catch {}
+                if (-not $v4Props) { continue }
+
+                $idx = [int]$v4Props.Index
+                $ipv4 = ($props.UnicastAddresses |
+                    Where-Object { $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } |
+                    ForEach-Object { $_.Address.IPAddressToString } |
+                    Select-Object -First 1)
+
+                $gw4 = ($props.GatewayAddresses |
+                    Where-Object { $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } |
+                    ForEach-Object { $_.Address.IPAddressToString } |
+                    Where-Object { $_ -and $_ -ne "0.0.0.0" } |
+                    Select-Object -First 1)
+
+                $dns4 = @($props.DnsAddresses |
+                    Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } |
+                    ForEach-Object { $_.IPAddressToString } |
+                    Where-Object { $_ -and $_ -notmatch '^127\.' })
+
+                $map[$idx] = [PSCustomObject]@{
+                    InterfaceIndex = $idx
+                    Alias          = $ni.Name
+                    Description    = $ni.Description
+                    Status         = "$($ni.OperationalStatus)"
+                    IsUp           = ($ni.OperationalStatus -eq [System.Net.NetworkInformation.OperationalStatus]::Up)
+                    Type           = "$($ni.NetworkInterfaceType)"
+                    IPv4           = $ipv4
+                    Gateway        = $gw4
+                    DNS            = $dns4
+                }
+            } catch {}
+        }
+    } catch {
+        Write-MGetwayLog -Level "WARN" -Component "NetworkDiscovery" -Message ".NET NetworkInterface enumeration failed" -Detail $_.Exception.Message
+    }
+    return $map
+}
 
 function Get-NetworkTopology {
     param(
@@ -16,6 +62,7 @@ function Get-NetworkTopology {
     $interfaces = @()
     $defaultRoutes = @()
     $vpnConnections = @()
+    $dotNetMap = Get-DotNetInterfaceMap
 
     try {
         $defaultRoutes = @(Get-NetRoute -DestinationPrefix "0.0.0.0/0" -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction Stop |
@@ -30,17 +77,19 @@ function Get-NetworkTopology {
         Write-MGetwayLog -Level "DEBUG" -Component "NetworkDiscovery" -Message "Get-VpnConnection unavailable" -Detail $_.Exception.Message
     }
 
-    $ipConfigs = @()
+    $ipConfigsMap = @{}
     try {
-        $ipConfigs = @(Get-NetIPConfiguration -ErrorAction Stop)
+        foreach ($c in (Get-NetIPConfiguration -ErrorAction Stop)) {
+            $ipConfigsMap[[int]$c.InterfaceIndex] = $c
+        }
     } catch {
-        Write-MGetwayLog -Level "ERROR" -Component "NetworkDiscovery" -Message "Get-NetIPConfiguration failed" -Detail $_.Exception.Message
+        Write-MGetwayLog -Level "WARN" -Component "NetworkDiscovery" -Message "Get-NetIPConfiguration unavailable; using .NET NetworkInterface fallback" -Detail $_.Exception.Message
     }
 
     $adaptersMap = @{}
     try {
         foreach ($a in (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue)) {
-            $adaptersMap[$a.ifIndex] = $a
+            $adaptersMap[[int]$a.ifIndex] = $a
         }
     } catch {
         Write-MGetwayLog -Level "WARN" -Component "NetworkDiscovery" -Message "Get-NetAdapter failed" -Detail $_.Exception.Message
@@ -49,7 +98,7 @@ function Get-NetworkTopology {
     $ipIfMap = @{}
     try {
         foreach ($iif in (Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
-            $ipIfMap[$iif.ifIndex] = $iif
+            $ipIfMap[[int]$iif.ifIndex] = $iif
         }
     } catch {
         Write-MGetwayLog -Level "WARN" -Component "NetworkDiscovery" -Message "Get-NetIPInterface failed" -Detail $_.Exception.Message
@@ -58,21 +107,48 @@ function Get-NetworkTopology {
     $vpnNameSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($vc in $vpnConnections) { [void]$vpnNameSet.Add($vc.Name) }
 
+    # Union of all interface indices from NetTCPIP and .NET NetworkInterface
+    $allIndices = [System.Collections.Generic.HashSet[int]]::new()
+    foreach ($k in $ipConfigsMap.Keys) { [void]$allIndices.Add([int]$k) }
+    foreach ($k in $dotNetMap.Keys)    { [void]$allIndices.Add([int]$k) }
+
     $physicalList = @()
     $vpnList = @()
 
-    foreach ($cfg in $ipConfigs) {
-        $idx = $cfg.InterfaceIndex
+    foreach ($idx in ($allIndices | Sort-Object)) {
+        $cfg = $ipConfigsMap[$idx]
+        $dni = $dotNetMap[$idx]
         $nic = $adaptersMap[$idx]
         $iif = $ipIfMap[$idx]
 
-        $status = if ($nic) { "$($nic.Status)" } elseif ($iif) { "$($iif.ConnectionState)" } else { "Unknown" }
+        $alias = if ($cfg -and $cfg.InterfaceAlias) { $cfg.InterfaceAlias } elseif ($dni) { $dni.Alias } elseif ($nic) { $nic.Name } else { "If-$idx" }
+        $desc  = if ($nic -and $nic.InterfaceDescription) { "$($nic.InterfaceDescription)" } elseif ($dni -and $dni.Description) { "$($dni.Description)" } else { "$alias" }
+
+        $status = if ($dni) { $dni.Status } elseif ($nic) { "$($nic.Status)" } elseif ($cfg -and $cfg.NetAdapter) { "$($cfg.NetAdapter.Status)" } elseif ($iif) { "$($iif.ConnectionState)" } else { "Unknown" }
         $isUp = ($status -eq "Up" -or $status -eq "Connected")
-        $gw = if ($cfg.IPv4DefaultGateway) { ($cfg.IPv4DefaultGateway | Select-Object -First 1).NextHop } else { $null }
-        $ipv4 = if ($cfg.IPv4Address) { ($cfg.IPv4Address | Select-Object -First 1).IPAddress } else { $null }
-        $ifMetric = if ($iif) { [int]$iif.InterfaceMetric } else { 999 }
-        $desc = if ($nic) { "$($nic.InterfaceDescription)" } else { "$($cfg.InterfaceAlias)" }
-        $isHardware = if ($nic) { [bool]$nic.HardwareInterface } else { $false }
+
+        # IPv4 address (NetTCPIP -> .NET fallback)
+        $ipv4 = $null
+        if ($cfg -and $cfg.IPv4Address) {
+            $ipv4 = ($cfg.IPv4Address | Select-Object -First 1).IPAddress
+        }
+        if (-not $ipv4 -and $dni) { $ipv4 = $dni.IPv4 }
+
+        # IPv4 Gateway (NetTCPIP -> defaultRoutes -> .NET IPv4 GatewayAddresses fallback)
+        $gw = $null
+        if ($cfg -and $cfg.IPv4DefaultGateway) {
+            $gw = ($cfg.IPv4DefaultGateway | Where-Object { $_.NextHop -and $_.NextHop -ne "0.0.0.0" } | Select-Object -First 1).NextHop
+        }
+        if (-not $gw) {
+            $drGw = $defaultRoutes | Where-Object { $_.InterfaceIndex -eq $idx -and $_.NextHop -and $_.NextHop -ne "0.0.0.0" } | Select-Object -First 1
+            if ($drGw) { $gw = $drGw.NextHop }
+        }
+        if (-not $gw -and $dni -and $dni.Gateway) {
+            $gw = $dni.Gateway
+        }
+
+        $ifMetric = if ($iif) { [int]$iif.InterfaceMetric } else { 50 }
+        $isHardware = if ($nic) { [bool]$nic.HardwareInterface } elseif ($dni) { ($dni.Type -in @("Ethernet", "Wireless80211", "GigabitEthernet")) } else { $false }
 
         $dnsServers = @()
         try {
@@ -81,29 +157,33 @@ function Get-NetworkTopology {
                 $dnsServers = @($dnsObj.ServerAddresses | Where-Object { $_ -and $_ -notmatch '^127\.' })
             }
         } catch {}
+        if ($dnsServers.Count -eq 0 -and $dni -and $dni.DNS) {
+            $dnsServers = @($dni.DNS)
+        }
 
-        # Route-table-driven default route check
         $defRoute = $defaultRoutes | Where-Object { $_.InterfaceIndex -eq $idx } | Select-Object -First 1
         $hasDefaultRoute = ($null -ne $defRoute)
         $effMetric = if ($defRoute) { [int]($defRoute.RouteMetric + $defRoute.InterfaceMetric) } else { 9999 }
 
-        # Classify Role accurately (RAS/L2TP often has NextHop 0.0.0.0 on PPP interface + matches Get-VpnConnection name)
-        $isRasVpn = $vpnNameSet.Contains($cfg.InterfaceAlias) -or ($desc -match '(?i)(WAN Miniport|L2TP|PPTP|SSTP|IKEv2|PPP)')
-        $isTunVpn = ($desc -match $script:VpnNamePattern) -or ($cfg.InterfaceAlias -match $script:VpnNamePattern)
-        $isOtherVirtual = ($desc -match $script:VirtualNonVpnPattern) -or ($cfg.InterfaceAlias -match $script:VirtualNonVpnPattern)
+        $isRasVpn = $vpnNameSet.Contains($alias) -or ($desc -match '(?i)(WAN Miniport|\b(L2TP|PPTP|SSTP|IKEv2|PPP)\b)')
+        $isOtherVirtual = ($desc -match $script:VirtualNonVpnPattern) -or ($alias -match $script:VirtualNonVpnPattern)
+        $isTunVpn = (-not $isHardware) -and (($desc -match $script:VpnNamePattern) -or ($alias -match $script:VpnNamePattern))
+        if (-not $isTunVpn -and $dni -and $dni.Type -eq "53" -and (($desc -match $script:VpnNamePattern) -or ($alias -match $script:VpnNamePattern))) {
+            $isTunVpn = $true
+        }
 
         $role = "Other"
         $vpnType = ""
         if ($isRasVpn) {
             $role = "VPN"
-            $vcMatch = $vpnConnections | Where-Object { $_.Name -eq $cfg.InterfaceAlias } | Select-Object -First 1
+            $vcMatch = $vpnConnections | Where-Object { $_.Name -eq $alias } | Select-Object -First 1
             $vpnType = if ($vcMatch) { "$($vcMatch.TunnelType) (RAS)" } else { "L2TP/RAS" }
         } elseif ($isTunVpn) {
             $role = "VPN"
             $vpnType = "TUN/TAP"
         } elseif ($isOtherVirtual) {
             $role = "Virtual"
-        } elseif ($isHardware -and $gw) {
+        } elseif ($isHardware -and $gw -and $gw -ne "0.0.0.0") {
             $role = "Physical"
         } elseif ($gw -and $gw -ne "0.0.0.0") {
             $role = "Physical"
@@ -112,7 +192,7 @@ function Get-NetworkTopology {
         $obj = [PSCustomObject]@{
             InterfaceIndex   = $idx
             Index            = $idx
-            Alias            = $cfg.InterfaceAlias
+            Alias            = $alias
             Description      = $desc
             Status           = $status
             IsUp             = $isUp
@@ -135,10 +215,8 @@ function Get-NetworkTopology {
         }
     }
 
-    # Sort physical candidates by InterfaceMetric ascending
     $physicalList = @($physicalList | Sort-Object InterfaceMetric, InterfaceIndex)
 
-    # Determine primary active default route owner
     $primaryDefault = $defaultRoutes | Select-Object -First 1
     $vpnOwnsDefault = $false
     $activeVpn = $null
@@ -171,7 +249,6 @@ function Get-NetworkTopology {
         "None"
     }
 
-    # Select physical adapter respecting preferredAdapter
     $selected = $null
     $pref = if ($Config -and $Config.settings -and $Config.settings.preferredAdapter) { $Config.settings.preferredAdapter } else { "Auto" }
     if ($pref -ne "Auto") {
@@ -207,16 +284,21 @@ function Test-PhysicalGatewayReachable {
     }
 
     try {
-        # Check neighbor table / on-link route on the exact InterfaceIndex
         $route = Find-NetRoute -RemoteIPAddress $PhysicalAdapter.Gateway -ErrorAction Stop | Select-Object -Last 1
         if ($route -and $route.InterfaceIndex -eq $PhysicalAdapter.InterfaceIndex) {
             return [PSCustomObject]@{ Reachable = $true; Reason = "Verified on-link via IfIndex $($PhysicalAdapter.InterfaceIndex)" }
         }
         return [PSCustomObject]@{ Reachable = $false; Reason = "Gateway $($PhysicalAdapter.Gateway) routes via IfIndex $($route.InterfaceIndex) instead of $($PhysicalAdapter.InterfaceIndex)" }
     } catch {
+        # Fallback: verify adapter is Up and has IPv4 + Gateway in .NET NetworkInterface
+        $dn = Get-DotNetInterfaceMap
+        $ni = $dn[[int]$PhysicalAdapter.InterfaceIndex]
+        if ($ni -and $ni.IsUp -and $ni.Gateway -eq $PhysicalAdapter.Gateway) {
+            return [PSCustomObject]@{ Reachable = $true; Reason = "Verified via .NET NetworkInterface (IfIndex $($PhysicalAdapter.InterfaceIndex))" }
+        }
         Write-MGetwayLog -Level "WARN" -Component "NetworkDiscovery" -Message "Gateway reachability check failed" -Detail $_.Exception.Message
         return [PSCustomObject]@{ Reachable = $false; Reason = $_.Exception.Message }
     }
 }
 
-Export-ModuleMember -Function Get-NetworkTopology, Test-PhysicalGatewayReachable
+Export-ModuleMember -Function Get-DotNetInterfaceMap, Get-NetworkTopology, Test-PhysicalGatewayReachable
