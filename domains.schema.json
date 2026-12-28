@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thisismohhey-dev/M.Getway/main/domains.schema.json",
+  "title": "M.Getway Configuration & Domain Registry Schema v3.0.0",
+  "type": "object",
+  "required": ["meta", "settings", "policy", "exclusions", "customDomains", "categories"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["appName", "schemaVersion", "version"],
+      "properties": {
+        "appName": { "type": "string", "const": "M.Getway" },
+        "schemaVersion": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "version": { "type": "string" },
+        "description": { "type": "string" },
+        "lastUpdated": { "type": "string", "format": "date-time" }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "updateUrl": { "type": "string" },
+        "appUpdateUrl": { "type": "string" },
+        "preferredAdapter": { "type": "string" },
+        "fallbackDns": { "type": "array", "items": { "type": "string" } },
+        "parallelThreads": { "type": "integer", "minimum": 1, "maximum": 32 },
+        "dnsTimeoutSec": { "type": "integer", "minimum": 1, "maximum": 15 },
+        "dnsRetries": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "routeMetric": { "type": "integer", "minimum": 1, "maximum": 9999 },
+        "enableAnimations": { "type": "boolean" }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "sharedIpPolicy": { "type": "string", "enum": ["warn-skip", "strict", "allow"] },
+        "dnsSelectionPolicy": { "type": "string", "enum": ["primary-first", "consensus"] },
+        "includeIranPrefixes": { "type": "boolean" },
+        "maxPrefixRoutes": { "type": "integer", "minimum": 100, "maximum": 15000 },
+        "ipv6Mode": { "type": "string", "enum": ["unsupported"] },
+        "removeRoutesOnVpnDisconnect": { "type": "boolean" },
+        "autoFlushDns": { "type": "boolean" }
+      }
+    },
+    "prefixSources": {
+      "type": "object",
+      "properties": {
+        "ipv4Urls": { "type": "array", "items": { "type": "string" } },
+        "ipv6Urls": { "type": "array", "items": { "type": "string" } },
+        "minExpectedIpv4Prefixes": { "type": "integer", "minimum": 1 },
+        "maxAllowedIpv4Prefixes": { "type": "integer", "minimum": 100 }
+      }
+    },
+    "exclusions": {
+      "type": "object",
+      "properties": {
+        "domains": { "type": "array", "items": { "type": "string" } },
+        "ips": { "type": "array", "items": { "type": "string" } },
+        "cidrs": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "customDomains": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "enabled", "domains"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "domains": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}
