@@ -12,7 +12,7 @@ namespace MGetwaySetup
     internal static class Program
     {
         private const string AppName = "M.Getway";
-        private const string AppVersion = "2.2.0";
+        private const string AppVersion = "3.0.0";
         private const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\M.Getway";
         private const int BoxWidth = 84;
         private const int InnerWidth = BoxWidth - 6;
@@ -607,16 +607,38 @@ namespace MGetwaySetup
                 Directory.CreateDirectory(installDir);
                 Thread.Sleep(220);
 
-                RenderProgressScreen("INSTALLING M.GETWAY", 28, "Extracting M.Getway.exe & M.Getway.ps1...", phase += 3);
+                RenderProgressScreen("INSTALLING M.GETWAY", 28, "Extracting M.Getway.exe, M.Getway.ps1 & 10 core modules...", phase += 3);
+                string srcDir = Path.Combine(installDir, "src");
+                Directory.CreateDirectory(srcDir);
+
                 string exePath = Path.Combine(installDir, "M.Getway.exe");
                 string ps1Path = Path.Combine(installDir, "M.Getway.ps1");
                 string jsonPath = Path.Combine(installDir, "domains.json");
+                string schemaPath = Path.Combine(installDir, "domains.schema.json");
                 string icoPath = Path.Combine(installDir, "app.ico");
                 string uninstPath = Path.Combine(installDir, "Uninstall.exe");
 
                 ExtractResource("M.Getway.exe", exePath);
                 ExtractResource("M.Getway.ps1", ps1Path);
+                ExtractResource("domains.schema.json", schemaPath);
                 ExtractResource("app.ico", icoPath);
+
+                string[] modules = new[] {
+                    "Logger.psm1",
+                    "StateStore.psm1",
+                    "DomainMatcher.psm1",
+                    "PrefixProvider.psm1",
+                    "NetworkDiscovery.psm1",
+                    "DnsResolver.psm1",
+                    "RoutePlanner.psm1",
+                    "RouteManager.psm1",
+                    "Diagnostics.psm1",
+                    "Updater.psm1"
+                };
+                foreach (string m in modules)
+                {
+                    ExtractResource("src." + m, Path.Combine(srcDir, m));
+                }
                 Thread.Sleep(220);
 
                 RenderProgressScreen("INSTALLING M.GETWAY", 48, "Installing domains.json registry...", phase += 3);
