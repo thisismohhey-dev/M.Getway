@@ -1,0 +1,17 @@
+{
+    "appName":  "M.Getway",
+    "version":  "3.0.0",
+    "releaseDate":  "2026-12-28",
+    "minSupportedWindows":  "Windows 10 / 11 (PowerShell 5.1+)",
+    "downloadUrl":  "https://github.com/thisismohhey-dev/M.Getway/releases/download/v3.0.0/M.Getway-Setup.exe",
+    "sha256":  "BAAC1B8A2495BA73A83B843305253942BF04FBF65CD86A3109F94A73DAB91F9E",
+    "changelog":  [
+                      "Modular 10-module split-tunnel engine (NetworkDiscovery, DnsResolver, DomainMatcher, PrefixProvider, RoutePlanner, RouteManager, Diagnostics, StateStore, Logger, Updater)",
+                      "Shared-IP / Global CDN guard (Cloudflare, Fastly, CloudFront, Akamai) prevents foreign VPN leaks and TLS drops",
+                      "Dry-Run Route Planner (Plan action) + atomic state writes + global Mutex lock + partial-failure rollback",
+                      "TTL-aware DNS cache with CNAME chain tracking and multi-resolver diff policy",
+                      "Validated Iranian IPv4 BGP/RIR CIDR prefix feed support for unregistered Iranian servers",
+                      "Deep timed DNS/TCP/TLS/HTTP diagnostics \u0026 multi-iteration Median/p95 benchmark with JSON/TXT export",
+                      "Built-in SHA256-verified App Self-Updater from GitHub Releases"
+                  ]
+}
