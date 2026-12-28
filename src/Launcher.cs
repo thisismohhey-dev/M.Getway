@@ -24,7 +24,7 @@ namespace MGetway
         {
             try
             {
-                Console.Title = "M.Getway v2.0.0  //  Smart Split-Tunnel Router";
+                Console.Title = "M.Getway v3.0.0  //  Modular Split-Tunnel Engine";
                 Console.OutputEncoding = new UTF8Encoding(false);
                 Console.InputEncoding = new UTF8Encoding(false);
 
