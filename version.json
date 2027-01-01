@@ -1,14 +1,13 @@
 {
     "appName":  "M.Getway",
-    "version":  "3.1.0",
+    "version":  "3.1.1",
     "releaseDate":  "2027-01-01",
-    "minSupportedWindows":  "Windows 10 / 11 (Windows Terminal + PowerShell 5.1/7+)",
-    "downloadUrl":  "https://github.com/thisismohhey-dev/M.Getway/releases/download/v3.1.0/M.Getway-Setup.exe",
-    "sha256":  "7EB34AC27030755D672FB6A25D1FBEA36FAD0300FB55092C178601A1C843B144",
+    "minSupportedWindows":  "Windows 10 / 11 (Windows Terminal Priority + Legacy CMD Fallback)",
+    "downloadUrl":  "https://github.com/thisismohhey-dev/M.Getway/releases/download/v3.1.1/M.Getway-Setup.exe",
+    "sha256":  "A5E70BBFCC2D0A75ED134EFF2BDAEE45731BDBA92DBC9164DD6F03823DCC2548",
     "changelog":  [
-                      "New: Native Windows Terminal (wt.exe) launcher for both M.Getway.exe and M.Getway-Setup.exe — GPU-accelerated DirectWrite rendering, zero old Command Prompt window!",
-                      "New: Deep Midnight Slate (#0B1120) canvas via OSC 11/10 with crisp rounded cards, glowing status pill badges (ACTIVE / PROTECTED / INACTIVE), and smooth 30 FPS Braille spinners",
-                      "New: Prefers PowerShell 7 (pwsh.exe) if installed with automatic fallback to Windows PowerShell 5.1",
-                      "Improved: Spacious 90-column modern layout with automatic legacy conhost fallback"
+                      "Fix: UseShellExecute=true for wt.exe so UWP App Execution Alias launches real Windows Terminal reliably even when elevated as Admin",
+                      "New: Per-item modern Unicode icons in Windows Terminal + matching #0B1120 tab color",
+                      "Fix: Cleanly strips inherited WT_SESSION on legacy conhost fallback so borders \u0026 icons always render crisply"
                   ]
 }

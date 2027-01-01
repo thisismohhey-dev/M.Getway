@@ -68,7 +68,7 @@ namespace MGetway
         {
             try
             {
-                Console.Title = "M.Getway v3.1.0  //  Modular Split-Tunnel Engine";
+                Console.Title = "M.Getway v3.1.1  //  Modular Split-Tunnel Engine";
                 Console.OutputEncoding = new UTF8Encoding(false);
                 Console.InputEncoding = new UTF8Encoding(false);
 
@@ -123,7 +123,7 @@ namespace MGetway
             bool isInteractiveLaunch = (args == null || args.Length == 0);
             bool alreadyInWindowsTerminal = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WT_SESSION"));
 
-            // When double-clicked interactively outside Windows Terminal, launch seamlessly inside GPU-accelerated Windows Terminal!
+            // Priority 1: Launch in GPU-accelerated Windows Terminal (wt.exe) using ShellExecute (required for UWP App Execution Aliases!)
             if (isInteractiveLaunch && !alreadyInWindowsTerminal)
             {
                 string wtPath = FindWindowsTerminal();
@@ -131,12 +131,11 @@ namespace MGetway
                 {
                     try
                     {
-                        // Hide our temporary conhost window immediately to prevent black flash
                         IntPtr hwnd = GetConsoleWindow();
                         if (hwnd != IntPtr.Zero) ShowWindow(hwnd, SW_HIDE);
 
                         string wtArgs = string.Format(
-                            "-w new --size 100,42 --title \"M.Getway v3.1.0\" --suppressApplicationTitle -d {0} {1} -NoLogo -NoProfile -ExecutionPolicy Bypass -File {2}",
+                            "-w new --size 100,42 --title \"M.Getway v3.1.1\" --suppressApplicationTitle --tabColor \"#0B1120\" -d {0} {1} -NoLogo -NoProfile -ExecutionPolicy Bypass -File {2}",
                             QuoteArg(baseDir.TrimEnd('\\')),
                             QuoteArg(psExe),
                             QuoteArg(scriptPath)
@@ -147,18 +146,18 @@ namespace MGetway
                             FileName = wtPath,
                             Arguments = wtArgs,
                             WorkingDirectory = baseDir,
-                            UseShellExecute = false
+                            UseShellExecute = true
                         });
                         return 0;
                     }
                     catch
                     {
-                        // Fall through to standard console if wt.exe fails for any reason
+                        // Priority 2: Fallback cleanly to legacy CMD/conhost if Windows Terminal is unavailable
                     }
                 }
             }
 
-            // Inline execution (CLI flags or already inside Windows Terminal)
+            // Inline execution (CLI flags, already in Windows Terminal, or legacy conhost fallback)
             ConfigureLegacyConsole();
 
             var sb = new StringBuilder();
@@ -172,13 +171,19 @@ namespace MGetway
 
             try
             {
-                using (Process proc = Process.Start(new ProcessStartInfo
+                var psi = new ProcessStartInfo
                 {
                     FileName = psExe,
                     Arguments = sb.ToString(),
                     UseShellExecute = false,
                     WorkingDirectory = baseDir
-                }))
+                };
+                if (!alreadyInWindowsTerminal)
+                {
+                    // Ensure legacy conhost never gets mistaken for Windows Terminal
+                    psi.EnvironmentVariables.Remove("WT_SESSION");
+                }
+                using (Process proc = Process.Start(psi))
                 {
                     if (proc == null) return 1;
                     proc.WaitForExit();

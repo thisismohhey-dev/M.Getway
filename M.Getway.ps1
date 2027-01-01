@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 # REGION: PATHS & MODULE IMPORTS
 # ============================================================================
 $script:ESC = [char]27
-$script:AppVersion = "3.1.0"
+$script:AppVersion = "3.1.1"
 $script:BoxWidth = 90
 $script:IsModernTerm = [bool]($env:WT_SESSION -or ($env:TERM_PROGRAM -eq "vscode"))
 $script:TaskName = "M.Getway Auto-Sync"
@@ -1215,17 +1215,31 @@ function Start-InteractiveUI {
         $config = Read-MGetwayConfig -ConfigPath $script:ConfigFile
         $dashSnap = Get-DashboardSnapshot $config
 
-        $menuItems = @(
-            @{ Id = "APPLY";    Key = "[1]"; Shortcut = "1"; Label = "Apply / Refresh Split-Tunnel";  Hint = "Plan -> Apply -> Verify" }
-            @{ Id = "PLAN";     Key = "[2]"; Shortcut = "2"; Label = "Dry-Run Plan (Preview Only)";   Hint = "No route changes" }
-            @{ Id = "STATUS";   Key = "[3]"; Shortcut = "3"; Label = "Active Routes & Status";        Hint = "View owned routes" }
-            @{ Id = "REMOVE";   Key = "[4]"; Shortcut = "4"; Label = "Remove All Owned Routes";       Hint = "Safe ownership cleanup" }
-            @{ Id = "DOMAINS";  Key = "[5]"; Shortcut = "5"; Label = "Manage Domains & Exclusions";   Hint = "Add / Exclude / Toggle" }
-            @{ Id = "UPDATE";   Key = "[6]"; Shortcut = "6"; Label = "Update Domain List (JSON)";     Hint = "GitHub / Local" }
-            @{ Id = "DIAG";     Key = "[7]"; Shortcut = "7"; Label = "Diagnostics & Benchmark";       Hint = "DNS/TCP/TLS/HTTP/p95" }
-            @{ Id = "SETTINGS"; Key = "[8]"; Shortcut = "8"; Label = "Settings, Policy & App Update"; Hint = "CDN / Prefixes / v3" }
-            @{ Id = "EXIT";     Key = "[0]"; Shortcut = "0"; Label = "Exit M.Getway";                 Hint = "Quit" }
-        )
+        $menuItems = if ($script:IsModernTerm) {
+            @(
+                @{ Id = "APPLY";    Key = "[1] ▸"; Shortcut = "1"; Label = "Apply / Refresh Split-Tunnel";  Hint = "Plan -> Apply -> Verify" }
+                @{ Id = "PLAN";     Key = "[2] ◈"; Shortcut = "2"; Label = "Dry-Run Plan (Preview Only)";   Hint = "No route changes" }
+                @{ Id = "STATUS";   Key = "[3] ◉"; Shortcut = "3"; Label = "Active Routes & Status";        Hint = "View owned routes" }
+                @{ Id = "REMOVE";   Key = "[4] ✕"; Shortcut = "4"; Label = "Remove All Owned Routes";       Hint = "Safe ownership cleanup" }
+                @{ Id = "DOMAINS";  Key = "[5] ⊕"; Shortcut = "5"; Label = "Manage Domains & Exclusions";   Hint = "Add / Exclude / Toggle" }
+                @{ Id = "UPDATE";   Key = "[6] ⇣"; Shortcut = "6"; Label = "Update Domain List (JSON)";     Hint = "GitHub / Local" }
+                @{ Id = "DIAG";     Key = "[7] ◎"; Shortcut = "7"; Label = "Diagnostics & Benchmark";       Hint = "DNS/TCP/TLS/HTTP/p95" }
+                @{ Id = "SETTINGS"; Key = "[8] ⚙"; Shortcut = "8"; Label = "Settings, Policy & App Update"; Hint = "CDN / Prefixes / v3" }
+                @{ Id = "EXIT";     Key = "[0] ⏻"; Shortcut = "0"; Label = "Exit M.Getway";                 Hint = "Quit" }
+            )
+        } else {
+            @(
+                @{ Id = "APPLY";    Key = "[1]"; Shortcut = "1"; Label = "Apply / Refresh Split-Tunnel";  Hint = "Plan -> Apply -> Verify" }
+                @{ Id = "PLAN";     Key = "[2]"; Shortcut = "2"; Label = "Dry-Run Plan (Preview Only)";   Hint = "No route changes" }
+                @{ Id = "STATUS";   Key = "[3]"; Shortcut = "3"; Label = "Active Routes & Status";        Hint = "View owned routes" }
+                @{ Id = "REMOVE";   Key = "[4]"; Shortcut = "4"; Label = "Remove All Owned Routes";       Hint = "Safe ownership cleanup" }
+                @{ Id = "DOMAINS";  Key = "[5]"; Shortcut = "5"; Label = "Manage Domains & Exclusions";   Hint = "Add / Exclude / Toggle" }
+                @{ Id = "UPDATE";   Key = "[6]"; Shortcut = "6"; Label = "Update Domain List (JSON)";     Hint = "GitHub / Local" }
+                @{ Id = "DIAG";     Key = "[7]"; Shortcut = "7"; Label = "Diagnostics & Benchmark";       Hint = "DNS/TCP/TLS/HTTP/p95" }
+                @{ Id = "SETTINGS"; Key = "[8]"; Shortcut = "8"; Label = "Settings, Policy & App Update"; Hint = "CDN / Prefixes / v3" }
+                @{ Id = "EXIT";     Key = "[0]"; Shortcut = "0"; Label = "Exit M.Getway";                 Hint = "Quit" }
+            )
+        }
 
         $choice = Read-AnimatedMenu -HeaderTitle "M.GETWAY v$($script:AppVersion) COMMAND CENTER" -Items $menuItems -DashboardSnap $dashSnap -ContinuousAnimation ([bool]$config.settings.enableAnimations)
         if ($choice -eq "EXIT" -or $choice -eq "BACK") {

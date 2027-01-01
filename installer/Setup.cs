@@ -12,7 +12,7 @@ namespace MGetwaySetup
     internal static class Program
     {
         private const string AppName = "M.Getway";
-        private const string AppVersion = "3.1.0";
+        private const string AppVersion = "3.1.1";
         private const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\M.Getway";
         private const int BoxWidth = 90;
         private const int InnerWidth = BoxWidth - 6;
@@ -261,8 +261,8 @@ namespace MGetwaySetup
                         Process.Start(new ProcessStartInfo
                         {
                             FileName = wtExe,
-                            Arguments = "-w new --size 100,42 --title \"M.Getway v" + AppVersion + " Setup\" --suppressApplicationTitle \"" + self + "\" " + passArgs,
-                            UseShellExecute = false
+                            Arguments = "-w new --size 100,42 --title \"M.Getway v" + AppVersion + " Setup\" --suppressApplicationTitle --tabColor \"#0B1120\" \"" + self + "\" " + passArgs,
+                            UseShellExecute = true
                         });
                         return 0;
                     }
