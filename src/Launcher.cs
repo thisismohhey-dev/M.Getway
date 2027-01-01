@@ -68,7 +68,7 @@ namespace MGetway
         {
             try
             {
-                Console.Title = "M.Getway v3.1.1  //  Modular Split-Tunnel Engine";
+                Console.Title = "M.Getway v3.1.2  //  Modular Split-Tunnel Engine";
                 Console.OutputEncoding = new UTF8Encoding(false);
                 Console.InputEncoding = new UTF8Encoding(false);
 
@@ -135,7 +135,7 @@ namespace MGetway
                         if (hwnd != IntPtr.Zero) ShowWindow(hwnd, SW_HIDE);
 
                         string wtArgs = string.Format(
-                            "-w new --size 100,42 --title \"M.Getway v3.1.1\" --suppressApplicationTitle --tabColor \"#0B1120\" -d {0} {1} -NoLogo -NoProfile -ExecutionPolicy Bypass -File {2}",
+                            "-w new --size 100,42 --title \"M.Getway v3.1.2\" --suppressApplicationTitle --tabColor \"#0B1120\" -d {0} {1} -NoLogo -NoProfile -ExecutionPolicy Bypass -File {2}",
                             QuoteArg(baseDir.TrimEnd('\\')),
                             QuoteArg(psExe),
                             QuoteArg(scriptPath)

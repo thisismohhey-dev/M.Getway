@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 # REGION: PATHS & MODULE IMPORTS
 # ============================================================================
 $script:ESC = [char]27
-$script:AppVersion = "3.1.1"
+$script:AppVersion = "3.1.2"
 $script:BoxWidth = 90
 $script:IsModernTerm = [bool]($env:WT_SESSION -or ($env:TERM_PROGRAM -eq "vscode"))
 $script:TaskName = "M.Getway Auto-Sync"
@@ -306,29 +306,47 @@ function Write-BoxBottom([int]$Width = $script:BoxWidth) {
 
 function Show-ProgressBar {
     param([int]$Current, [int]$Total, [string]$Label, [string]$RightInfo = "", [int]$FrameIndex = 0)
-    $spinChars = $script:G.Spin
-    $spin = $spinChars[$FrameIndex % $spinChars.Count]
+    # 100% self-contained (safe when invoked from inside .psm1 module callbacks where $script: differs)
+    $esc = [char]27
+    $isWt = [bool]($env:WT_SESSION -or ($env:TERM_PROGRAM -eq "vscode"))
+    $spinChars = if ($isWt) {
+        @("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+    } else {
+        @("■", "▓", "▒", "░", "▒", "▓")
+    }
+    $spin = $spinChars[[Math]::Abs($FrameIndex) % $spinChars.Count]
     $pct = if ($Total -gt 0) { [Math]::Min(100, [int](($Current / $Total) * 100)) } else { 0 }
     $barWidth = 38
     $filled = [int](($pct / 100) * $barWidth)
     $empty = $barWidth - $filled
 
+    $cReset  = "$esc[0m"
+    $cBold   = "$esc[1m"
+    $cCyan   = "$esc[38;2;56;228;255m"
+    $cTeal   = "$esc[38;2;45;242;195m"
+    $cWhite  = "$esc[38;2;248;250;252m"
+    $cSilver = "$esc[38;2;186;200;220m"
+    $cMuted  = "$esc[38;2;100;116;139m"
+
     $sb = [System.Text.StringBuilder]::new()
-    [void]$sb.Append("`r  $($script:C.Cyan)$spin$($script:C.Reset)  ")
+    [void]$sb.Append("`r  $cCyan$spin$cReset  ")
     for ($i = 0; $i -lt $filled; $i++) {
         $ratio = if ($barWidth -gt 1) { $i / ($barWidth - 1) } else { 0 }
-        [void]$sb.Append((fg ([int](0 + 40 * $ratio)) ([int](200 + 50 * $ratio)) ([int](255 - 120 * $ratio))))
-        [void]$sb.Append("█")
+        $r = [int](0 + 40 * $ratio)
+        $g = [int](200 + 50 * $ratio)
+        $b = [int](255 - 120 * $ratio)
+        [void]$sb.Append("$esc[38;2;$r;$g;${b}m█")
     }
-    [void]$sb.Append($script:C.Muted)
+    [void]$sb.Append($cMuted)
     [void]$sb.Append(("░" * $empty))
-    [void]$sb.Append($script:C.Reset)
-    [void]$sb.Append(("  $($script:C.Bold)$($script:C.White){0,3}%$($script:C.Reset)  " -f $pct))
+    [void]$sb.Append($cReset)
+    [void]$sb.Append(("  $cBold$cWhite{0,3}%$cReset  " -f $pct))
 
-    $shortLabel = if ($Label.Length -gt 24) { $Label.Substring(0, 21) + "..." } else { $Label.PadRight(24) }
-    [void]$sb.Append("$($script:C.Silver)$shortLabel$($script:C.Reset)")
-    if ($RightInfo) { [void]$sb.Append("  $($script:C.Teal)$RightInfo$($script:C.Reset)") }
-    [void]$sb.Append("$($script:ESC)[K")
+    $lbl = if ($Label) { $Label } else { "" }
+    $shortLabel = if ($lbl.Length -gt 24) { $lbl.Substring(0, 21) + "..." } else { $lbl.PadRight(24) }
+    [void]$sb.Append("$cSilver$shortLabel$cReset")
+    if ($RightInfo) { [void]$sb.Append("  $cTeal$RightInfo$cReset") }
+    [void]$sb.Append("$esc[K")
     [Console]::Write($sb.ToString())
 }
 

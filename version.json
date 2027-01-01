@@ -1,13 +1,11 @@
 {
     "appName":  "M.Getway",
-    "version":  "3.1.1",
+    "version":  "3.1.2",
     "releaseDate":  "2027-01-01",
     "minSupportedWindows":  "Windows 10 / 11 (Windows Terminal Priority + Legacy CMD Fallback)",
-    "downloadUrl":  "https://github.com/thisismohhey-dev/M.Getway/releases/download/v3.1.1/M.Getway-Setup.exe",
-    "sha256":  "A5E70BBFCC2D0A75ED134EFF2BDAEE45731BDBA92DBC9164DD6F03823DCC2548",
+    "downloadUrl":  "https://github.com/thisismohhey-dev/M.Getway/releases/download/v3.1.2/M.Getway-Setup.exe",
+    "sha256":  "EDE1A606F5988659DF02298EF0015B7C26880404175070EC71D667CE783665DB",
     "changelog":  [
-                      "Fix: UseShellExecute=true for wt.exe so UWP App Execution Alias launches real Windows Terminal reliably even when elevated as Admin",
-                      "New: Per-item modern Unicode icons in Windows Terminal + matching #0B1120 tab color",
-                      "Fix: Cleanly strips inherited WT_SESSION on legacy conhost fallback so borders \u0026 icons always render crisply"
+                      "Fix: Resolve \u0027Attempted to divide by zero\u0027 in Show-ProgressBar when invoked from module callbacks (DnsResolver / RouteManager / Diagnostics) during Apply/Plan/Benchmark"
                   ]
 }
