@@ -1,13 +1,14 @@
 {
     "appName":  "M.Getway",
-    "version":  "3.0.1",
-    "releaseDate":  "2026-12-28",
-    "minSupportedWindows":  "Windows 10 / 11 (PowerShell 5.1+)",
-    "downloadUrl":  "https://github.com/thisismohhey-dev/M.Getway/releases/download/v3.0.1/M.Getway-Setup.exe",
-    "sha256":  "0B127AF9EC11CBD8ED61334B3F9CD8AE93A548F3607B13032D31DB6549D8F999",
+    "version":  "3.1.0",
+    "releaseDate":  "2027-01-01",
+    "minSupportedWindows":  "Windows 10 / 11 (Windows Terminal + PowerShell 5.1/7+)",
+    "downloadUrl":  "https://github.com/thisismohhey-dev/M.Getway/releases/download/v3.1.0/M.Getway-Setup.exe",
+    "sha256":  "7EB34AC27030755D672FB6A25D1FBEA36FAD0300FB55092C178601A1C843B144",
     "changelog":  [
-                      "Fix: Hybrid NetTCPIP + .NET NetworkInterface discovery resolves \u0027No active physical network adapter\u0027 when IPv6 gateways or TUN/sing-box/L2TP VPNs are active",
-                      "Fix: Strict word-boundary VPN regex prevents misclassifying PCI Express / USB hardware adapters as VPN",
-                      "Fix: Explicit singbox_tun / sing-tun VPN detection"
+                      "New: Native Windows Terminal (wt.exe) launcher for both M.Getway.exe and M.Getway-Setup.exe — GPU-accelerated DirectWrite rendering, zero old Command Prompt window!",
+                      "New: Deep Midnight Slate (#0B1120) canvas via OSC 11/10 with crisp rounded cards, glowing status pill badges (ACTIVE / PROTECTED / INACTIVE), and smooth 30 FPS Braille spinners",
+                      "New: Prefers PowerShell 7 (pwsh.exe) if installed with automatic fallback to Windows PowerShell 5.1",
+                      "Improved: Spacious 90-column modern layout with automatic legacy conhost fallback"
                   ]
 }

@@ -12,13 +12,14 @@ namespace MGetwaySetup
     internal static class Program
     {
         private const string AppName = "M.Getway";
-        private const string AppVersion = "3.0.1";
+        private const string AppVersion = "3.1.0";
         private const string UninstallRegPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\M.Getway";
-        private const int BoxWidth = 84;
+        private const int BoxWidth = 90;
         private const int InnerWidth = BoxWidth - 6;
 
         private const int STD_OUTPUT_HANDLE = -11;
         private const uint ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004;
+        private const int SW_HIDE = 0;
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern IntPtr GetStdHandle(int nStdHandle);
@@ -28,6 +29,22 @@ namespace MGetwaySetup
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetConsoleWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        private static readonly bool IsModernTerm = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WT_SESSION"));
+        private static readonly string B_TL = IsModernTerm ? "╭" : "╔";
+        private static readonly string B_TR = IsModernTerm ? "╮" : "╗";
+        private static readonly string B_BL = IsModernTerm ? "╰" : "╚";
+        private static readonly string B_BR = IsModernTerm ? "╯" : "╝";
+        private static readonly string B_H  = IsModernTerm ? "─" : "═";
+        private static readonly string B_V  = IsModernTerm ? "│" : "║";
+        private static readonly string B_ML = IsModernTerm ? "├" : "╠";
+        private static readonly string B_MR = IsModernTerm ? "┤" : "╣";
 
         private static readonly string ESC = "\x1b";
         private static readonly string Reset = "\x1b[0m";
@@ -103,6 +120,10 @@ namespace MGetwaySetup
                         Console.SetWindowSize(targetW, targetH);
                     }
                     catch { }
+                }
+                if (IsModernTerm)
+                {
+                    Console.Write("\x1b]11;#0B1120\x07\x1b]10;#E2E8F0\x07");
                 }
                 Console.CursorVisible = false;
             }
@@ -184,28 +205,28 @@ namespace MGetwaySetup
             string eol = ESC + "[K\r\n";
             int tLen = VisibleLength(title);
             int rem = Math.Max(BoxWidth - 6 - tLen, 1);
-            sb.Append("  ").Append(Border).Append("╔══ ").Append(Reset).Append(title)
-              .Append(Border).Append(' ').Append(new string('═', rem)).Append("╗").Append(Reset).Append(eol);
+            sb.Append("  ").Append(Border).Append(B_TL).Append(B_H).Append(B_H).Append(" ").Append(Reset).Append(title)
+              .Append(Border).Append(' ').Append(new string(B_H[0], rem)).Append(B_TR).Append(Reset).Append(eol);
         }
 
         private static void AppendBoxLine(StringBuilder sb, string content)
         {
             string eol = ESC + "[K\r\n";
-            sb.Append("  ").Append(Border).Append("║  ").Append(Reset)
+            sb.Append("  ").Append(Border).Append(B_V).Append("  ").Append(Reset)
               .Append(PadAnsi(content, InnerWidth))
-              .Append(Border).Append("  ║").Append(Reset).Append(eol);
+              .Append(Border).Append("  ").Append(B_V).Append(Reset).Append(eol);
         }
 
         private static void AppendBoxDivider(StringBuilder sb)
         {
             string eol = ESC + "[K\r\n";
-            sb.Append("  ").Append(Border).Append("╠").Append(new string('═', BoxWidth - 2)).Append("╣").Append(Reset).Append(eol);
+            sb.Append("  ").Append(Border).Append(B_ML).Append(new string(B_H[0], BoxWidth - 2)).Append(B_MR).Append(Reset).Append(eol);
         }
 
         private static void AppendBoxBottom(StringBuilder sb)
         {
             string eol = ESC + "[K\r\n";
-            sb.Append("  ").Append(Border).Append("╚").Append(new string('═', BoxWidth - 2)).Append("╝").Append(Reset).Append(eol);
+            sb.Append("  ").Append(Border).Append(B_BL).Append(new string(B_H[0], BoxWidth - 2)).Append(B_BR).Append(Reset).Append(eol);
         }
 
         private static string GetInstallDir()
@@ -220,6 +241,35 @@ namespace MGetwaySetup
 
         private static int Main(string[] args)
         {
+            // Re-launch inside Windows Terminal if available and not already hosted in WT
+            bool inWt = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WT_SESSION"));
+            bool noWtFlag = false;
+            foreach (string a in args) { if (a.Equals("--no-wt", StringComparison.OrdinalIgnoreCase)) noWtFlag = true; }
+            if (!inWt && !noWtFlag)
+            {
+                string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string wtExe = Path.Combine(localApp, @"Microsoft\WindowsApps\wt.exe");
+                if (File.Exists(wtExe))
+                {
+                    try
+                    {
+                        IntPtr hwnd = GetConsoleWindow();
+                        if (hwnd != IntPtr.Zero) ShowWindow(hwnd, SW_HIDE);
+
+                        string self = Assembly.GetExecutingAssembly().Location;
+                        string passArgs = (args.Length > 0 ? string.Join(" ", args) + " " : "") + "--no-wt";
+                        Process.Start(new ProcessStartInfo
+                        {
+                            FileName = wtExe,
+                            Arguments = "-w new --size 100,42 --title \"M.Getway v" + AppVersion + " Setup\" --suppressApplicationTitle \"" + self + "\" " + passArgs,
+                            UseShellExecute = false
+                        });
+                        return 0;
+                    }
+                    catch { }
+                }
+            }
+
             ConfigureConsole();
 
             bool uninstallMode = false;

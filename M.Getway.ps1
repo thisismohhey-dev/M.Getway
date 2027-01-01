@@ -23,8 +23,9 @@ $ErrorActionPreference = "Stop"
 # REGION: PATHS & MODULE IMPORTS
 # ============================================================================
 $script:ESC = [char]27
-$script:AppVersion = "3.0.1"
-$script:BoxWidth = 84
+$script:AppVersion = "3.1.0"
+$script:BoxWidth = 90
+$script:IsModernTerm = [bool]($env:WT_SESSION -or ($env:TERM_PROGRAM -eq "vscode"))
 $script:TaskName = "M.Getway Auto-Sync"
 $script:BaseDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:SrcDir = Join-Path $script:BaseDir "src"
@@ -73,7 +74,7 @@ function Initialize-Console {
     try {
         [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
         [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
-        $Host.UI.RawUI.WindowTitle = "M.Getway v$($script:AppVersion)  //  Modular Split-Tunnel Engine"
+        $Host.UI.RawUI.WindowTitle = "M.Getway v$($script:AppVersion)  //  Windows Terminal Edition"
     } catch {}
 
     if (-not ([System.Management.Automation.PSTypeName]'MGetway.NativeConsole').Type) {
@@ -103,6 +104,17 @@ namespace MGetway {
         try { Add-Type -TypeDefinition $cs -ErrorAction SilentlyContinue } catch {}
     }
     try { [MGetway.NativeConsole]::EnableVT() } catch {}
+
+    # Apply sleek Deep Midnight Slate canvas (#0B1120) in Windows Terminal via OSC 11/10
+    if ($script:IsModernTerm -and $Action -eq "Menu") {
+        [Console]::Write("$($script:ESC)]11;#0B1120$([char]7)$($script:ESC)]10;#E2E8F0$([char]7)")
+    }
+}
+
+function Reset-ModernTerminalTheme {
+    if ($script:IsModernTerm) {
+        [Console]::Write("$($script:ESC)]111$([char]7)$($script:ESC)]110$([char]7)$($script:ESC)[0m")
+    }
 }
 
 function Test-IsAdmin {
@@ -130,21 +142,42 @@ function fg([int]$r, [int]$g, [int]$b) { return "$($script:ESC)[38;2;$r;$g;${b}m
 function bg([int]$r, [int]$g, [int]$b) { return "$($script:ESC)[48;2;$r;$g;${b}m" }
 
 $script:C = @{
-    Reset   = "$($script:ESC)[0m"
-    Bold    = "$($script:ESC)[1m"
-    Cyan    = (fg 0 229 255)
-    Teal    = (fg 20 241 185)
-    Emerald = (fg 16 225 135)
-    Electric= (fg 99 179 255)
-    Purple  = (fg 189 147 249)
-    Magenta = (fg 255 105 190)
-    Amber   = (fg 255 198 70)
-    Coral   = (fg 255 95 109)
-    White   = (fg 244 247 252)
-    Silver  = (fg 176 190 210)
-    Muted   = (fg 112 128 152)
-    Border  = (fg 48 155 205)
-    SelBg   = (bg 16 58 88)
+    Reset     = "$($script:ESC)[0m"
+    Bold      = "$($script:ESC)[1m"
+    Cyan      = (fg 56 228 255)
+    Teal      = (fg 45 242 195)
+    Emerald   = (fg 52 211 153)
+    Electric  = (fg 96 165 250)
+    Purple    = (fg 192 132 252)
+    Magenta   = (fg 244 114 182)
+    Amber     = (fg 251 191 36)
+    Coral     = (fg 251 113 133)
+    White     = (fg 248 250 252)
+    Silver    = (fg 186 200 220)
+    Muted     = (fg 100 116 139)
+    Border    = (fg 56 142 195)
+    SelBg     = (bg 23 48 82)
+    PillGrnBg = (bg 6 78 59)
+    PillMagBg = (bg 88 28 72)
+    PillAmbBg = (bg 92 52 14)
+    PillCynBg = (bg 14 55 84)
+}
+
+# Adaptive glyph set: Full sleek rounded Unicode in Windows Terminal, safe CP437 fallback in legacy conhost
+$script:G = if ($script:IsModernTerm) {
+    @{
+        TL = "╭"; TR = "╮"; BL = "╰"; BR = "╯"; H = "─"; V = "│"; ML = "├"; MR = "┤"
+        Dot = "●"; Hollow = "○"; Spark = "✦"; Diamond = "◆"; Arrow = "❯"; ArrowAlt = "▸"
+        WaveHi = "━"; WaveLo = "─"
+        Spin = @("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+    }
+} else {
+    @{
+        TL = "╔"; TR = "╗"; BL = "╚"; BR = "╝"; H = "═"; V = "║"; ML = "╠"; MR = "╣"
+        Dot = "■"; Hollow = "■"; Spark = "■"; Diamond = "■"; Arrow = "»"; ArrowAlt = ">"
+        WaveHi = "═"; WaveLo = "─"
+        Spin = @("■", "▓", "▒", "░", "▒", "▓")
+    }
 }
 
 $script:NeonPalette = @()
@@ -175,7 +208,7 @@ function Append-AnimatedBanner {
     [void]$SB.Append($eol)
     for ($row = 0; $row -lt $script:LogoLines.Count; $row++) {
         $line = $script:LogoLines[$row]
-        [void]$SB.Append("    $($script:C.Bold)")
+        [void]$SB.Append("       $($script:C.Bold)")
         for ($col = 0; $col -lt $line.Length; $col++) {
             $ch = $line[$col]
             if ($ch -eq ' ') {
@@ -190,21 +223,22 @@ function Append-AnimatedBanner {
         [void]$SB.Append("$($script:C.Reset)$eol")
     }
 
-    $waveWidth = 70
+    $waveWidth = 76
     $wavePos = ($Phase * 2) % $waveWidth
     [void]$SB.Append("      ")
     for ($x = 0; $x -lt $waveWidth; $x++) {
         $dist = [Math]::Abs($x - $wavePos)
         if ($dist -gt ($waveWidth / 2)) { $dist = $waveWidth - $dist }
-        if ($dist -le 2) { [void]$SB.Append("$($script:C.Cyan)═") }
-        elseif ($dist -le 6) { [void]$SB.Append("$($script:C.Teal)─") }
-        elseif ($dist -le 12) { [void]$SB.Append("$($script:C.Border)─") }
-        else { [void]$SB.Append("$($script:C.Muted)─") }
+        if ($dist -le 3) { [void]$SB.Append("$($script:C.Cyan)$($script:G.WaveHi)") }
+        elseif ($dist -le 8) { [void]$SB.Append("$($script:C.Teal)$($script:G.WaveHi)") }
+        elseif ($dist -le 15) { [void]$SB.Append("$($script:C.Border)$($script:G.WaveLo)") }
+        else { [void]$SB.Append("$($script:C.Muted)$($script:G.WaveLo)") }
     }
     [void]$SB.Append("$($script:C.Reset)$eol")
 
     $spark = $pal[($Phase * 2) % $palLen]
-    $tagline = "      $spark■$($script:C.Reset)  $($script:C.White)Smart Iranian Split-Tunnel Router$($script:C.Reset)   $($script:C.Muted)•$($script:C.Reset)   $($script:C.Teal)Modular Engine v$($script:AppVersion)$($script:C.Reset)  $spark■$($script:C.Reset)"
+    $termTag = if ($script:IsModernTerm) { "Windows Terminal" } else { "Console" }
+    $tagline = "       $spark$($script:G.Spark)$($script:C.Reset)  $($script:C.White)Smart Iranian Split-Tunnel Router$($script:C.Reset)  $($script:C.Muted)•$($script:C.Reset)  $($script:C.Teal)v$($script:AppVersion)$($script:C.Reset)  $($script:C.Muted)•$($script:C.Reset)  $($script:C.Electric)$termTag$($script:C.Reset)  $spark$($script:G.Spark)$($script:C.Reset)"
     [void]$SB.Append("$tagline$eol")
     [void]$SB.Append($eol)
 }
@@ -215,9 +249,9 @@ function Append-BoxTop {
     if ($Title) {
         $tLen = Get-VisibleLength $Title
         $rem = [Math]::Max($Width - 6 - $tLen, 1)
-        [void]$SB.Append("  $($script:C.Border)╔══ $($script:C.Reset)$Title$($script:C.Border) $('═' * $rem)╗$($script:C.Reset)$eol")
+        [void]$SB.Append("  $($script:C.Border)$($script:G.TL)$($script:G.H)$($script:G.H) $($script:C.Reset)$Title$($script:C.Border) $($script:G.H * $rem)$($script:G.TR)$($script:C.Reset)$eol")
     } else {
-        [void]$SB.Append("  $($script:C.Border)╔$('═' * ($Width - 2))╗$($script:C.Reset)$eol")
+        [void]$SB.Append("  $($script:C.Border)$($script:G.TL)$($script:G.H * ($Width - 2))$($script:G.TR)$($script:C.Reset)$eol")
     }
 }
 
@@ -225,19 +259,19 @@ function Append-BoxLine {
     param([System.Text.StringBuilder]$SB, [string]$Content = "", [int]$Width = $script:BoxWidth)
     $eol = "$($script:ESC)[K`r`n"
     $inner = Pad-Ansi $Content ($Width - 6)
-    [void]$SB.Append("  $($script:C.Border)║  $($script:C.Reset)$inner$($script:C.Border)  ║$($script:C.Reset)$eol")
+    [void]$SB.Append("  $($script:C.Border)$($script:G.V)  $($script:C.Reset)$inner$($script:C.Border)  $($script:G.V)$($script:C.Reset)$eol")
 }
 
 function Append-BoxDivider {
     param([System.Text.StringBuilder]$SB, [int]$Width = $script:BoxWidth)
     $eol = "$($script:ESC)[K`r`n"
-    [void]$SB.Append("  $($script:C.Border)╠$('═' * ($Width - 2))╣$($script:C.Reset)$eol")
+    [void]$SB.Append("  $($script:C.Border)$($script:G.ML)$($script:G.H * ($Width - 2))$($script:G.MR)$($script:C.Reset)$eol")
 }
 
 function Append-BoxBottom {
     param([System.Text.StringBuilder]$SB, [int]$Width = $script:BoxWidth)
     $eol = "$($script:ESC)[K`r`n"
-    [void]$SB.Append("  $($script:C.Border)╚$('═' * ($Width - 2))╝$($script:C.Reset)$eol")
+    [void]$SB.Append("  $($script:C.Border)$($script:G.BL)$($script:G.H * ($Width - 2))$($script:G.BR)$($script:C.Reset)$eol")
 }
 
 function Show-Banner([int]$Phase = 0) {
@@ -272,10 +306,10 @@ function Write-BoxBottom([int]$Width = $script:BoxWidth) {
 
 function Show-ProgressBar {
     param([int]$Current, [int]$Total, [string]$Label, [string]$RightInfo = "", [int]$FrameIndex = 0)
-    $spinChars = @("■", "▓", "▒", "░", "▒", "▓")
+    $spinChars = $script:G.Spin
     $spin = $spinChars[$FrameIndex % $spinChars.Count]
     $pct = if ($Total -gt 0) { [Math]::Min(100, [int](($Current / $Total) * 100)) } else { 0 }
-    $barWidth = 36
+    $barWidth = 38
     $filled = [int](($pct / 100) * $barWidth)
     $empty = $barWidth - $filled
 
@@ -874,19 +908,31 @@ function Get-DashboardSnapshot($Config) {
 function Append-DashboardCard {
     param([System.Text.StringBuilder]$SB, [hashtable]$Snap, [int]$Phase)
     $pulseOn = (($Phase / 5) % 2) -eq 0
-    $vpnDot = if ($Snap.VpnActive) { if ($pulseOn) { "$($script:C.Magenta)■$($script:C.Reset)" } else { "$($script:C.Purple)■$($script:C.Reset)" } } else { "$($script:C.Muted)■$($script:C.Reset)" }
-    $tunDot = if ($Snap.RouteCount -gt 0) { if ($pulseOn) { "$($script:C.Emerald)■$($script:C.Reset)" } else { "$($script:C.Teal)■$($script:C.Reset)" } } else { "$($script:C.Amber)■$($script:C.Reset)" }
+    $dot = $script:G.Dot
+    $hol = $script:G.Hollow
 
-    $adapterTxt = if ($Snap.AdapterAlias) { "$($script:C.White)$($Snap.AdapterAlias)$($script:C.Reset)  $($script:C.Muted)($($Snap.Gateway))$($script:C.Reset)" } else { "$($script:C.Coral)Not Detected$($script:C.Reset)" }
-    $vpnTxt = if ($Snap.VpnActive) { "$vpnDot $($script:C.Bold)$($script:C.Magenta)ACTIVE$($script:C.Reset)  $($script:C.Muted)($($Snap.VpnName) • $($Snap.VpnMode))$($script:C.Reset)" } else { "$vpnDot $($script:C.Muted)Not Detected$($script:C.Reset)" }
-    $tunnelTxt = if ($Snap.RouteCount -gt 0) { "$tunDot $($script:C.Bold)$($script:C.Emerald)PROTECTED$($script:C.Reset)  $($script:C.Teal)($($Snap.RouteCount) owned routes • CDN:$($Snap.CdnPolicy))$($script:C.Reset)" } else { "$tunDot $($script:C.Amber)INACTIVE$($script:C.Reset)  $($script:C.Muted)(No routes applied)$($script:C.Reset)" }
+    $adapterTxt = if ($Snap.AdapterAlias) { "$($script:C.Bold)$($script:C.White)$($Snap.AdapterAlias)$($script:C.Reset)  $($script:C.Muted)($($Snap.Gateway))$($script:C.Reset)" } else { "$($script:C.Coral)Not Detected$($script:C.Reset)" }
 
-    Append-BoxTop -SB $SB -Title "$($script:C.Bold)$($script:C.Teal)LIVE SYSTEM DASHBOARD$($script:C.Reset)"
+    $vpnTxt = if ($Snap.VpnActive) {
+        $vDotCol = if ($pulseOn) { $script:C.Magenta } else { $script:C.Purple }
+        "$($script:C.PillMagBg)$vDotCol $dot $($script:C.Bold)$($script:C.White)ACTIVE $($script:C.Reset)  $($script:C.Silver)$($Snap.VpnName)$($script:C.Reset) $($script:C.Muted)($($Snap.VpnMode))$($script:C.Reset)"
+    } else {
+        "$($script:C.Muted)$hol Not Detected$($script:C.Reset)"
+    }
+
+    $tunnelTxt = if ($Snap.RouteCount -gt 0) {
+        $tDotCol = if ($pulseOn) { $script:C.Emerald } else { $script:C.Teal }
+        "$($script:C.PillGrnBg)$tDotCol $dot $($script:C.Bold)$($script:C.White)PROTECTED $($script:C.Reset)  $($script:C.Teal)$($Snap.RouteCount) routes$($script:C.Reset)  $($script:C.Muted)•  CDN Guard: $($Snap.CdnPolicy)$($script:C.Reset)"
+    } else {
+        "$($script:C.PillAmbBg)$($script:C.Amber) $hol $($script:C.Bold)$($script:C.White)INACTIVE $($script:C.Reset)  $($script:C.Muted)No routes applied yet$($script:C.Reset)"
+    }
+
+    Append-BoxTop -SB $SB -Title "$($script:C.Bold)$($script:C.Teal)$($script:G.Diamond) LIVE SYSTEM DASHBOARD$($script:C.Reset)"
     Append-BoxLine -SB $SB -Content ""
     Append-BoxLine -SB $SB -Content "$($script:C.Silver)Physical Gateway  :$($script:C.Reset)   $adapterTxt"
     Append-BoxLine -SB $SB -Content "$($script:C.Silver)VPN Connection    :$($script:C.Reset)   $vpnTxt"
     Append-BoxLine -SB $SB -Content "$($script:C.Silver)Split-Tunnel      :$($script:C.Reset)   $tunnelTxt"
-    Append-BoxLine -SB $SB -Content "$($script:C.Silver)Intelligence      :$($script:C.Reset)   $($script:C.Cyan)$($Snap.DomainCount) domains$($script:C.Reset)  $($script:C.Muted)($($Snap.EnabledCats)/$($Snap.TotalCats) cats)  •  $($Snap.PrefixCount) Iran CIDRs$($script:C.Reset)"
+    Append-BoxLine -SB $SB -Content "$($script:C.Silver)Intelligence      :$($script:C.Reset)   $($script:C.PillCynBg)$($script:C.Cyan) $($Snap.DomainCount) domains $($script:C.Reset)  $($script:C.Muted)($($Snap.EnabledCats)/$($Snap.TotalCats) categories)  •  $($Snap.PrefixCount) Iran CIDRs$($script:C.Reset)"
     Append-BoxLine -SB $SB -Content ""
     Append-BoxBottom -SB $SB
     [void]$SB.Append("$($script:ESC)[K`r`n")
@@ -904,28 +950,28 @@ function Read-AnimatedMenu {
         Append-AnimatedBanner -SB $sb -Phase $phase
         if ($DashboardSnap) { Append-DashboardCard -SB $sb -Snap $DashboardSnap -Phase $phase }
 
-        Append-BoxTop -SB $sb -Title "$($script:C.Bold)$($script:C.Cyan)$HeaderTitle$($script:C.Reset)"
+        Append-BoxTop -SB $sb -Title "$($script:C.Bold)$($script:C.Cyan)$($script:G.Diamond) $HeaderTitle$($script:C.Reset)"
         Append-BoxLine -SB $sb -Content ""
         for ($i = 0; $i -lt $Items.Count; $i++) {
             $it = $Items[$i]
             if ($i -eq $selected) {
-                $arrow = if ((($phase / 4) % 2) -eq 0) { "»" } else { ">" }
-                $rowText = "$($script:C.SelBg)$($script:C.Bold)$($script:C.Cyan)  $arrow  $($it.Key)   $($script:C.White)$($it.Label.PadRight(38))$($script:C.Teal)$($it.Hint)$($script:C.Reset)"
+                $arrow = if ((($phase / 5) % 2) -eq 0) { $script:G.Arrow } else { $script:G.ArrowAlt }
+                $rowText = "$($script:C.SelBg)$($script:C.Bold)$($script:C.Cyan)  $arrow  $($it.Key)   $($script:C.White)$($it.Label.PadRight(42))$($script:C.Teal)$($it.Hint)$($script:C.Reset)"
                 $vlen = Get-VisibleLength $rowText
                 if ($vlen -lt $innerWidth) { $rowText += "$($script:C.SelBg)$(' ' * ($innerWidth - $vlen))$($script:C.Reset)" }
                 Append-BoxLine -SB $sb -Content $rowText
             } else {
-                Append-BoxLine -SB $sb -Content "     $($script:C.Muted)$($it.Key)$($script:C.Reset)   $($script:C.Silver)$($it.Label.PadRight(38))$($script:C.Muted)$($it.Hint)$($script:C.Reset)"
+                Append-BoxLine -SB $sb -Content "     $($script:C.Muted)$($it.Key)$($script:C.Reset)   $($script:C.Silver)$($it.Label.PadRight(42))$($script:C.Muted)$($it.Hint)$($script:C.Reset)"
             }
         }
         Append-BoxLine -SB $sb -Content ""
         Append-BoxDivider -SB $sb
-        Append-BoxLine -SB $sb -Content "  $($script:C.Cyan)UP/DOWN$($script:C.Muted) Navigate   •   $($script:C.Cyan)ENTER$($script:C.Muted) Select   •   $($script:C.Cyan)0-9$($script:C.Muted) Quick Jump   •   $($script:C.Cyan)ESC$($script:C.Muted) Back$($script:C.Reset)"
+        Append-BoxLine -SB $sb -Content "    $($script:C.Cyan)UP/DOWN$($script:C.Muted) Navigate    •    $($script:C.Cyan)ENTER$($script:C.Muted) Select    •    $($script:C.Cyan)0-8$($script:C.Muted) Quick Jump    •    $($script:C.Cyan)ESC$($script:C.Muted) Back$($script:C.Reset)"
         Append-BoxBottom -SB $sb
         [void]$sb.Append("$($script:ESC)[J")
         [Console]::Write($sb.ToString())
 
-        $waited = 0; $frameDelay = if ($ContinuousAnimation) { 55 } else { 200 }
+        $waited = 0; $frameDelay = if ($ContinuousAnimation) { if ($script:IsModernTerm) { 36 } else { 55 } } else { 200 }
         while ($waited -lt $frameDelay) {
             if ([Console]::KeyAvailable) {
                 $key = [Console]::ReadKey($true)
@@ -1185,8 +1231,8 @@ function Start-InteractiveUI {
         if ($choice -eq "EXIT" -or $choice -eq "BACK") {
             if (-not (Confirm-ExitDialog -ContinuousAnimation ([bool]$config.settings.enableAnimations))) { continue }
             Clear-Host; Show-Banner -Phase 12
-            [Console]::WriteLine("    $($script:C.Teal)■ Thank you for using M.Getway v$($script:AppVersion)  —  Stay fast & connected!$($script:C.Reset)")
-            [Console]::WriteLine(""); [Console]::CursorVisible = $true; break
+            [Console]::WriteLine("    $($script:C.Teal)$($script:G.Spark) Thank you for using M.Getway v$($script:AppVersion)  —  Stay fast & connected!$($script:C.Reset)")
+            [Console]::WriteLine(""); [Console]::CursorVisible = $true; Reset-ModernTerminalTheme; break
         }
 
         Clear-Host; Show-Banner -Phase 8
